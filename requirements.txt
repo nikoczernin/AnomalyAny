@@ -1,0 +1,13 @@
+accelerate==0.33.0
+diffusers==0.21.1
+git+https://github.com/openai/CLIP.git
+ipython==8.26.0
+matplotlib==3.9.1
+numpy==1.24.3
+opencv-python==4.8.1.78
+packaging==24.1
+Pillow==9.4.0
+pyrallis==0.3.1
+torch==1.13.1
+torchvision==0.14.1
+transformers==4.29.2
