@@ -1,7 +1,6 @@
 # Project-local files
 .DS_Store
 .idea/
-.githooks/
 .env.*
 outputs/
 
@@ -46,7 +45,6 @@ models/
 
 # Machine-specific artifacts
 *.def
-*.sbatch
 *.sif
 *.sqsh
 slurm-*.out
