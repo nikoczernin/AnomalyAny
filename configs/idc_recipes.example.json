@@ -1,0 +1,18 @@
+[
+  {
+    "recipe_id": "bottle_crack",
+    "category": "bottle",
+    "prompt": "a photo of a bottle with a crack",
+    "normal_prompt": "a photo of an intact bottle",
+    "detailed_prompt": "a photo of a bottle with a thin irregular crack on its surface",
+    "anomaly_phrase": "crack"
+  },
+  {
+    "recipe_id": "bottle_stain",
+    "category": "bottle",
+    "prompt": "a photo of a bottle with a stain",
+    "normal_prompt": "a photo of a clean bottle",
+    "detailed_prompt": "a photo of a bottle with a small dark irregular stain on its surface",
+    "anomaly_phrase": "stain"
+  }
+]

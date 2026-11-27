@@ -2,6 +2,16 @@
 
 This repo has the code needed to install and run the AnomalyAny image-generation pipeline. Data, generated images, notebook outputs, and machine-specific setup stay outside the repo.
 
+## Synthetic IDC datasets
+
+For tuples of **k normal references, one synthetic anomalous query, and an
+image-grounded difference caption**, see the [synthetic IDC pipeline](docs/synthetic_idc.md).
+It provides reproducible planning, resumable AnomalyAny generation, prompt-blind
+vision-model or human annotation, visual verification, and accepted-only SMORER-style
+JSONL manifests. Start with `python src/idc_dataset.py --help`.
+The Python API also accepts image paths directly through `plan_from_paths(...)`
+and `build_dataset(...)`; captioning can be configured later.
+
 ## Install
 
 Python 3.10 and a CUDA-capable GPU are recommended.
