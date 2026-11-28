@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import random
 import subprocess
+import traceback
 
 from PIL import Image, ImageChops, ImageOps, ImageStat
 
@@ -362,9 +363,15 @@ def generate(root, options, factory=AnomalyAnyGenerator):
             save(state, candidate)
         except Exception as exc:
             errors += 1
-            save(root / "errors" / (sid + ".json"), dict(sample_id=sid, error=str(exc)))
+            save(root / "errors" / (sid + ".json"), dict(
+                sample_id=sid, error=str(exc),
+                error_type=type(exc).__module__ + "." + type(exc).__qualname__,
+                traceback=traceback.format_exc()))
             print(f"{sid}: {exc}", flush=True)
-            if backend is None:  # dependency/model failures are not per-image failures
+            # Tensor/program/runtime failures (including CUDA OOM) are not a
+            # rejected edit. Stop before repeating the same failure for hours.
+            # Completed candidates remain available for an unchanged-code retry.
+            if backend is None or isinstance(exc, RuntimeError):
                 raise
     if errors:
         raise RuntimeError(f"{errors} generations failed; successful samples saved. Inspect errors/ and rerun.")

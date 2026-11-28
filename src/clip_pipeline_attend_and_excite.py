@@ -673,44 +673,64 @@ class RelationalAttendAndExcitePipeline(StableDiffusionPipeline):
                        indices_to_alter,
                        curr_step_size=0.1
                        ):
+        """Align the selected anomaly-token direction with the full prompt direction.
+
+        Embeddings are [batch, tokens, features], including the separate CFG
+        rows when guidance is enabled. Average tokens, never batch/CFG rows,
+        then compare each resulting direction along its feature dimension.
         """
-        Update the prompt embeddings for the anomaly tokens to align a "delta direction"
-        relative to a normal prompt, using a cosine similarity objective.
-        - Extract the embedding vectors for indices_to_alter (the anomaly word tokens)
-        - Iteratively optimize those vectors (in 20 steps) with gradient descent:
-            - delta_1 = mean(prompt_anomaly - normal_embeds on selected tokens)
-            - delta_2 = mean(prompt_original - normal_original) (but computed as _compute_dist(normal_embeds, prompt_embeds_original))
-            - maximize cosine(delta_1, delta_2) -> minimize 1 - cosine
-        - Write updated token embeddings back into prompt_embeds
-        """
-        criterion_cosine = torch.nn.CosineSimilarity()
-        prompt_anomaly= prompt_embeds[:, indices_to_alter, :]
-        for k in range(20):
+        if not all(isinstance(value, torch.Tensor) and value.ndim == 3
+                   for value in (prompt_embeds, prompt_embeds_original, normal_embeds)):
+            raise RuntimeError("Prompt update requires [batch, tokens, features] tensors")
+        if prompt_embeds.shape != prompt_embeds_original.shape or prompt_embeds.shape != normal_embeds.shape:
+            raise RuntimeError("Prompt, detailed and normal embeddings must have identical shapes")
+        if not isinstance(indices_to_alter, (list, tuple)) or not indices_to_alter:
+            raise ValueError("Prompt update requires at least one anomaly token index")
+        if any(type(index) is not int or not 0 <= index < prompt_embeds.shape[1]
+               for index in indices_to_alter):
+            raise ValueError("Anomaly token indices must be integers inside the prompt sequence")
+        if len(set(indices_to_alter)) != len(indices_to_alter):
+            raise ValueError("Anomaly token indices must be unique")
+        if not np.isfinite(curr_step_size) or curr_step_size < 0:
+            raise ValueError("Prompt update step size must be finite and nonnegative")
+
+        # Validate the full embeddings before selecting tokens or iterating.
+        self._compute_dist(normal_embeds, prompt_embeds)
+        target_direction = self._compute_dist(normal_embeds, prompt_embeds_original).detach()
+        criterion_cosine = torch.nn.CosineSimilarity(dim=-1)
+        prompt_anomaly = prompt_embeds[:, indices_to_alter, :]
+        for _ in range(20):
             with torch.enable_grad():
                 prompt_anomaly = prompt_anomaly.detach().requires_grad_(True)
-                delta_1 = self._compute_dist(normal_embeds[:, indices_to_alter, :], prompt_anomaly)
-                delta_2 = self._compute_dist(normal_embeds, prompt_embeds_original)
-                loss_clip = criterion_cosine(delta_1, delta_2).mean()
-                loss_prompt =  1.0 * (1.0 - loss_clip)
-                # print(criterion_cosine(delta_1, delta_2))
-                # print(loss_prompt)
-                prompt_anomaly = self._update_latent(latents=prompt_anomaly, loss=loss_prompt, step_size=curr_step_size)
+                direction = self._compute_dist(normal_embeds[:, indices_to_alter, :], prompt_anomaly)
+                loss_prompt = 1.0 - criterion_cosine(direction, target_direction).mean()
+                prompt_anomaly = self._update_latent(
+                    latents=prompt_anomaly, loss=loss_prompt, step_size=curr_step_size)
+        if not torch.isfinite(prompt_anomaly).all():
+            raise RuntimeError("Prompt optimization produced nonfinite anomaly embeddings")
         prompt_embeds[:, indices_to_alter, :] = prompt_anomaly
-        # print(loss_prompt)
-        del loss_prompt
         return prompt_embeds
-    
-    def _compute_dist(self, t1, t2):
-        """
-        Compute a mean difference vector between two embedding vectors.
-        delta = mean (t2) - mean(t1), with NAs replaced by 0s
-        This is used as a gradient direction in embedding space
-        """
-        delta = t2.mean(dim=0, keepdim=True) - t1.mean(dim=0, keepdim=True)
-        # delta = delta/delta.norm(dim=-1, keepdim=True)
-        delta_new = torch.nan_to_num(delta)
 
-        return delta_new
+    def _compute_dist(self, t1, t2):
+        """Return one finite mean-token difference vector per batch/CFG row."""
+        for value in (t1, t2):
+            if not isinstance(value, torch.Tensor) or value.ndim != 3:
+                raise RuntimeError("Embedding directions require [batch, tokens, features] tensors")
+            if not value.is_floating_point() or any(size == 0 for size in value.shape):
+                raise RuntimeError("Embedding directions require nonempty floating-point tensors")
+            if not torch.isfinite(value).all():
+                raise RuntimeError("Embedding directions require finite tensors")
+        if t1.shape[0] != t2.shape[0] or t1.shape[2] != t2.shape[2]:
+            raise RuntimeError("Embedding directions must have matching batch and feature dimensions")
+        if t1.device != t2.device or t1.dtype != t2.dtype:
+            raise RuntimeError("Embedding directions must have matching devices and dtypes")
+        # Keep the cosine epsilon representable for zero CFG directions under
+        # half precision; retain float64 for numerical regression/precision use.
+        dtype = torch.float32 if t1.dtype in (torch.float16, torch.bfloat16) else t1.dtype
+        direction = t2.mean(dim=1, dtype=dtype) - t1.mean(dim=1, dtype=dtype)
+        if not torch.isfinite(direction).all():
+            raise RuntimeError("Mean embedding direction is not finite")
+        return direction
 
 
     @torch.no_grad()

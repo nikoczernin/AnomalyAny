@@ -12,6 +12,38 @@ JSONL manifests. Start with `python src/idc_dataset.py --help`.
 The Python API also accepts image paths directly through `plan_from_paths(...)`
 and `build_dataset(...)`; captioning can be configured later.
 
+## Prompt-direction correction (2026-11-28)
+
+The prompt update now averages the token axis of `[batch, tokens, features]`
+embeddings and compares the resulting directions along their feature axis.
+Batch rows, including unconditional/conditional guidance rows, remain separate.
+The previous update averaged the batch axis, leaving a selected-token length
+of 2 or 3 against the full 77-token sequence; this explains the corresponding
+tensor-size failures reported by the SMORER replacement run. A single selected
+token previously broadcast silently, so the correction also changes that case.
+
+Preserve old outputs for diagnosis and regenerate the complete candidate pool
+with corrected code; do not combine old single-token outputs with corrected
+multi-token outputs. Frozen plans, source images, model weights and the existing
+runtime can be reused. The correction adds finite/shape/index checks before
+prompt optimization. Generation now records the exception type and full
+traceback, then stops on runtime failures such as tensor errors or CUDA OOM;
+completed candidates are retained for unchanged-code retries. Per-image input
+validation can continue, but any failed candidate still fails the stage.
+Its CPU tensor regression tests require the installed
+AnomalyAny dependencies but do not construct models or download weights:
+
+```bash
+PYTHONPATH=src:tests python -m unittest test_prompt_direction
+```
+
+The supplied 2026-11-28 SMORER receipt contains 294 completed candidates and
+2,386 error records without completed candidates: 2,385 tensor-size mismatches
+and one CUDA out-of-memory error. These are candidate-generation counts, not
+accepted training examples or experiment results. This source correction has
+been statically checked; the new regressions and corrected generation still
+require execution on CIR.
+
 ## Install
 
 Python 3.10 and a CUDA-capable GPU are recommended.

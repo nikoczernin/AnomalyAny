@@ -152,6 +152,57 @@ class DatasetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed"):
             pipeline.generate(self.output, {"n_inference_steps": 10}, FakeGenerator)
 
+    def test_runtime_failures_stop_after_first_error_and_preserve_completed_candidates(self):
+        messages = ("The size of tensor a (2) must match the size of tensor b (77)",
+                    "CUDA out of memory. Test fixture only.")
+        for index, message in enumerate(messages):
+            with self.subTest(message=message):
+                output = self.root / ("runtime-failure-" + str(index))
+                plan = self.plan()
+                pipeline.save(output / "plan.json", plan)
+                calls = []
+
+                class BrokenGenerator(FakeGenerator):
+                    def __call__(self, job, source, destination):
+                        calls.append(job["sample_id"])
+                        if len(calls) == 2:
+                            raise RuntimeError(message)
+                        return super().__call__(job, source, destination)
+
+                with self.assertRaisesRegex(RuntimeError, "tensor|CUDA"):
+                    pipeline.generate(output, {}, BrokenGenerator)
+                self.assertEqual(calls, [job["sample_id"] for job in plan["jobs"][:2]])
+                completed = list(pipeline.candidates(output))
+                self.assertEqual(len(completed), 1)
+                pipeline.check_images(output, completed[0])
+                errors = list((output / "errors").glob("*.json"))
+                self.assertEqual(len(errors), 1)
+                error = json.loads(errors[0].read_text())
+                self.assertEqual(error["error"], message)
+                self.assertEqual(error["error_type"], "builtins.RuntimeError")
+                self.assertIn("raise RuntimeError(message)", error["traceback"])
+                self.assertIn(message, error["traceback"])
+
+    def test_per_image_validation_error_still_allows_other_candidates(self):
+        plan = self.plan()
+        pipeline.save(self.output / "plan.json", plan)
+        calls = []
+
+        class OneInvalidImage(FakeGenerator):
+            def __call__(self, job, source, destination):
+                calls.append(job["sample_id"])
+                if len(calls) == 1:
+                    raise ValueError("Fixture image is invalid")
+                return super().__call__(job, source, destination)
+
+        with self.assertRaisesRegex(RuntimeError, "1 generations failed"):
+            pipeline.generate(self.output, {}, OneInvalidImage)
+        self.assertEqual(len(calls), len(plan["jobs"]))
+        self.assertEqual(len(list(pipeline.candidates(self.output))), len(plan["jobs"]) - 1)
+        error = json.loads((self.output / "errors" / (calls[0] + ".json")).read_text())
+        self.assertEqual(error["error_type"], "builtins.ValueError")
+        self.assertIn("ValueError: Fixture image is invalid", error["traceback"])
+
     def test_export_is_fail_closed_and_keeps_review_evidence(self):
         items = self.generate()
         self.assertEqual(pipeline.export(self.output)["accepted"], 0)

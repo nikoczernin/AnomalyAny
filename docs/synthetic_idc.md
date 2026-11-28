@@ -143,8 +143,12 @@ use the generator's output size. SMORER's image preprocessing must resize both.
 
 Generation loads the diffusion pipeline once, checkpoints each completed image,
 and resumes after interruption. Images and provenance/settings/code hashes are
-checked on resume. Per-image errors are saved under `errors/`, the stage exits
-unsuccessfully, and rerunning retries unfinished images. Error files are historical;
+checked on resume. Errors are saved under `errors/` with their exception type and
+full traceback. Model initialization failures and runtime failures (including
+tensor shape errors and CUDA out-of-memory errors) stop immediately after that
+record is written. Per-image validation failures may continue to other candidates,
+but the stage still exits unsuccessfully if any fail. An unchanged-code retry
+retries unfinished images. Error files are historical;
 `candidates/` is authoritative for completion. A file lock prevents concurrent
 writers to one output directory. Use separate catalogs/output directories for
 parallel shards; merge only after a global split/duplicate audit.
@@ -154,6 +158,25 @@ Pixel-identical outputs fail immediately. All other outputs still require review
 for missing anomalies, identity drift, extra changes, and implausible appearance.
 The original AnomalyAny implementation also reloads its CLIP guidance models
 per image; this remains a throughput limitation to profile on the GPU host.
+
+### Prompt-direction correction (2026-11-28)
+
+The prompt update now averages embeddings over the token axis independently for
+each batch row, then compares direction vectors over the embedding-feature axis.
+Previously it averaged over the batch and left selected token counts (2 or 3)
+to be compared with all 77 text positions. One selected token broadcast silently,
+but its cosine objective was also incorrect. The correction therefore requires a
+**fresh output pool for all candidates**, including single-token cases; preserve
+old candidates and receipts as historical evidence rather than mixing them into
+the corrected generation. Frozen source data, recipes, seeds, model files and
+runtime dependencies can be reused. Source hashes still reject in-place recovery.
+
+The supplied SMORER receipt reports 294 candidate records and 2,386 unresolved
+errors in its old pool: 2,175 two-token mismatches, 210 three-token mismatches and
+one CUDA OOM. These candidates are not accepted or captioned training examples.
+The CPU tensor regressions and actual corrected GPU generation must be validated
+on CIR; the correction does not establish generated-image quality or fix every
+possible GPU memory limit.
 
 ## 3. Caption the images, then verify the caption
 
