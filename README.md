@@ -40,9 +40,15 @@ PYTHONPATH=src:tests python -m unittest test_prompt_direction
 The supplied 2026-11-28 SMORER receipt contains 294 completed candidates and
 2,386 error records without completed candidates: 2,385 tensor-size mismatches
 and one CUDA out-of-memory error. These are candidate-generation counts, not
-accepted training examples or experiment results. This source correction has
-been statically checked; the new regressions and corrected generation still
-require execution on CIR.
+accepted training examples or experiment results. A subsequent CIR receipt
+confirms all 23 tests in `test_prompt_direction` and `test_idc_dataset` passed
+in 1.740 seconds using the sealed diffusion environment. Its 23,703 files and
+one symlink were verified. SMORER's separate 20 launcher tests also passed.
+Recovery stopped after cancelling the old chain because its exclusive-lock
+check used a read-only descriptor; no corrected GPU generation was submitted.
+The tensor/OOM messages inside the passing tests are intentional fixtures.
+The SMORER launcher repair resumes the retained recovery record; corrected GPU
+generation and dataset quality remain unverified.
 
 ## Install
 

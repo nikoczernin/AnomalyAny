@@ -174,9 +174,13 @@ runtime dependencies can be reused. Source hashes still reject in-place recovery
 The supplied SMORER receipt reports 294 candidate records and 2,386 unresolved
 errors in its old pool: 2,175 two-token mismatches, 210 three-token mismatches and
 one CUDA OOM. These candidates are not accepted or captioned training examples.
-The CPU tensor regressions and actual corrected GPU generation must be validated
-on CIR; the correction does not establish generated-image quality or fix every
-possible GPU memory limit.
+A subsequent CIR receipt confirms all 23 tensor/dataset tests passed in 1.740
+seconds inside the sealed diffusion environment, after its 23,703 files and one
+symlink were verified. The printed tensor and OOM messages were deliberate test
+fixtures. SMORER's recovery cancelled the old chain, then stopped at a read-only
+exclusive-lock descriptor error before submitting corrected generation. Its
+launcher repair can resume that retained pre-submission record. Actual corrected
+GPU generation, image quality and GPU memory behavior remain unverified.
 
 ## 3. Caption the images, then verify the caption
 
